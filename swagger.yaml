@@ -1,0 +1,220 @@
+openapi: 3.0.3
+info:
+  title: Mini CRM API
+  description: |
+    REST API for Mini CRM — ticket management system.
+
+    Widget can be embedded via:
+    ```html
+    <iframe src="https://your-domain.com/widget" width="520" height="700" frameborder="0"></iframe>
+    ```
+  version: 1.0.0
+  contact:
+    email: admin@crm.test
+
+servers:
+  - url: http://localhost:8080
+    description: Local Docker environment
+
+tags:
+  - name: Tickets
+    description: Ticket operations
+
+paths:
+  /api/tickets:
+    post:
+      tags: [Tickets]
+      summary: Submit a new support ticket
+      description: |
+        Creates a new ticket. Rate limited to **1 request per day** per email or phone number.
+        Supports multipart/form-data for file uploads.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              required: [name, phone, email, subject, text]
+              properties:
+                name:
+                  type: string
+                  example: John Doe
+                phone:
+                  type: string
+                  description: E.164 format
+                  pattern: '^\+[1-9]\d{6,14}$'
+                  example: "+79001234567"
+                email:
+                  type: string
+                  format: email
+                  example: john@example.com
+                subject:
+                  type: string
+                  example: "Need help with order"
+                text:
+                  type: string
+                  example: "I placed an order 3 days ago and haven't received a confirmation."
+                "files[]":
+                  type: array
+                  items:
+                    type: string
+                    format: binary
+                  description: Up to 5 files, max 10MB each
+      responses:
+        "201":
+          description: Ticket created successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Ticket'
+              example:
+                data:
+                  id: 42
+                  subject: "Need help with order"
+                  text: "I placed an order 3 days ago..."
+                  status: new
+                  answered_at: null
+                  created_at: "2026-02-20T10:00:00+00:00"
+                  updated_at: "2026-02-20T10:00:00+00:00"
+                  customer:
+                    id: 7
+                    name: John Doe
+                    phone: "+79001234567"
+                    email: john@example.com
+                  files: []
+        "422":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationError'
+              example:
+                message: "The phone field format is invalid."
+                errors:
+                  phone:
+                    - "Phone number must be in E.164 format (e.g. +79001234567)."
+        "429":
+          description: Rate limit exceeded (1 ticket per day per email/phone)
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+              example:
+                message: "Too Many Attempts."
+
+  /api/tickets/statistics:
+    get:
+      tags: [Tickets]
+      summary: Get ticket statistics
+      description: Returns the count of tickets created today, this week, and this month.
+      responses:
+        "200":
+          description: Statistics data
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    $ref: '#/components/schemas/Statistics'
+              example:
+                data:
+                  daily: 3
+                  weekly: 17
+                  monthly: 58
+
+components:
+  schemas:
+    Customer:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 7
+        name:
+          type: string
+          example: John Doe
+        phone:
+          type: string
+          example: "+79001234567"
+        email:
+          type: string
+          format: email
+          example: john@example.com
+
+    Ticket:
+      type: object
+      properties:
+        id:
+          type: integer
+        subject:
+          type: string
+        text:
+          type: string
+        status:
+          type: string
+          enum: [new, in_progress, processed]
+        answered_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        customer:
+          $ref: '#/components/schemas/Customer'
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/MediaFile'
+
+    MediaFile:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        file_name:
+          type: string
+        mime_type:
+          type: string
+        size:
+          type: integer
+          description: File size in bytes
+        download_url:
+          type: string
+          format: uri
+
+    Statistics:
+      type: object
+      properties:
+        daily:
+          type: integer
+          description: Tickets created today
+        weekly:
+          type: integer
+          description: Tickets created this week (Mon–Sun)
+        monthly:
+          type: integer
+          description: Tickets created this month
+
+    ValidationError:
+      type: object
+      properties:
+        message:
+          type: string
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
